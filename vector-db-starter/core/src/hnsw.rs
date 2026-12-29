@@ -105,6 +105,7 @@ impl HnswIndex {
                     layers[layer_index][neighbor].push(row);
                 }
                 for &neighbor in &selected {
+                    let previous = layers[layer_index][neighbor].clone();
                     prune_neighbors(
                         &dataset,
                         metric,
@@ -112,17 +113,13 @@ impl HnswIndex {
                         &mut layers[layer_index][neighbor],
                         config.max_connections,
                     );
-                    if !layers[layer_index][neighbor].contains(&row) {
-                        layers[layer_index][row].retain(|&candidate| candidate != neighbor);
+                    for &dropped in &previous {
+                        if !layers[layer_index][neighbor].contains(&dropped) {
+                            layers[layer_index][dropped].retain(|&candidate| candidate != neighbor);
+                        }
                     }
                 }
-                prune_neighbors(
-                    &dataset,
-                    metric,
-                    row,
-                    &mut layers[layer_index][row],
-                    config.max_connections,
-                );
+                layers[layer_index][row].sort_unstable();
                 if let Some(nearest) = candidates.first() {
                     entry = nearest.row;
                 }
