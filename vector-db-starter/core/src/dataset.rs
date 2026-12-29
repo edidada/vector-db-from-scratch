@@ -9,8 +9,34 @@ pub struct Dataset {
 }
 
 impl Dataset {
-    pub fn try_new(_vectors: Vec<Vec<f32>>) -> Result<Self> {
-        todo!("Day 1: validate a non-empty, rectangular, finite dataset")
+    pub fn try_new(vectors: Vec<Vec<f32>>) -> Result<Self> {
+        let Some(first) = vectors.first() else {
+            return Err(crate::VectorError::EmptyDataset);
+        };
+        let dimension = first.len();
+        if dimension == 0 {
+            return Err(crate::VectorError::EmptyVector);
+        }
+        for (row, vector) in vectors.iter().enumerate() {
+            if vector.len() != dimension {
+                return Err(crate::VectorError::DimensionMismatch {
+                    expected: dimension,
+                    actual: vector.len(),
+                });
+            }
+            for (dimension_index, value) in vector.iter().enumerate() {
+                if !value.is_finite() {
+                    return Err(crate::VectorError::NonFiniteValue {
+                        vector: row,
+                        dimension: dimension_index,
+                    });
+                }
+            }
+        }
+        Ok(Self {
+            vectors: Arc::from(vectors),
+            dimension,
+        })
     }
 
     pub fn len(&self) -> usize {
@@ -33,11 +59,37 @@ impl Dataset {
         &self.vectors
     }
 
-    pub(crate) fn validate_for_metric(&self, _metric: Metric) -> Result<()> {
-        todo!("Day 1: reject zero-norm dataset rows for cosine distance")
+    pub(crate) fn validate_for_metric(&self, metric: Metric) -> Result<()> {
+        if metric == Metric::Cosine {
+            for (row, vector) in self.vectors.iter().enumerate() {
+                if Metric::squared_norm(vector) == 0.0 {
+                    return Err(crate::VectorError::ZeroNorm { vector: row });
+                }
+            }
+        }
+        Ok(())
     }
 
-    pub(crate) fn validate_query(&self, _query: &[f32], _metric: Metric) -> Result<()> {
-        todo!("Day 1: validate query dimension, finiteness, and cosine norm")
+    pub(crate) fn validate_query(&self, query: &[f32], metric: Metric) -> Result<()> {
+        if query.len() != self.dimension {
+            return Err(crate::VectorError::DimensionMismatch {
+                expected: self.dimension,
+                actual: query.len(),
+            });
+        }
+        for (dimension_index, value) in query.iter().enumerate() {
+            if !value.is_finite() {
+                return Err(crate::VectorError::NonFiniteValue {
+                    vector: self.vectors.len(),
+                    dimension: dimension_index,
+                });
+            }
+        }
+        if metric == Metric::Cosine && Metric::squared_norm(query) == 0.0 {
+            return Err(crate::VectorError::ZeroNorm {
+                vector: self.vectors.len(),
+            });
+        }
+        Ok(())
     }
 }
