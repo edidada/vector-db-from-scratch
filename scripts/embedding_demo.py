@@ -87,10 +87,11 @@ def build_code_embeddings(model_name: str) -> tuple[list[str], np.ndarray, str, 
     ]
     labels = [label for label, _ in snippets]
     texts = [text for _, text in snippets]
-    model = SentenceTransformer(model_name, trust_remote_code=True)
+    model = SentenceTransformer(model_name)
     vectors = model.encode(texts, batch_size=5, convert_to_numpy=True, normalize_embeddings=True)
     query = "find the maximum value in a vector of integers"
-    query_vector = model.encode([query], convert_to_numpy=True, normalize_embeddings=True)[0]
+    instruction = f"Instruct: Given a search query, retrieve relevant code snippets\nQuery: {query}"
+    query_vector = model.encode([instruction], convert_to_numpy=True, normalize_embeddings=True)[0]
     del model
     gc.collect()
     return labels, np.asarray(vectors, dtype=np.float32), "rust_max", query, np.asarray(query_vector, dtype=np.float32)
@@ -100,7 +101,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output-dir", type=Path, default=Path("target/embedding-demo"))
     parser.add_argument("--image-model", default="sentence-transformers/clip-ViT-B-32")
-    parser.add_argument("--code-model", default="jinaai/jina-embeddings-v2-base-code")
+    parser.add_argument("--code-model", default="Qwen/Qwen3-Embedding-0.6B")
     args = parser.parse_args()
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
