@@ -61,6 +61,7 @@ impl NswIndex {
                 adjacency[neighbor].push(row);
             }
             for &neighbor in &selected {
+                let previous = adjacency[neighbor].clone();
                 prune_neighbors(
                     &dataset,
                     metric,
@@ -68,8 +69,10 @@ impl NswIndex {
                     &mut adjacency[neighbor],
                     config.max_connections,
                 );
-                if !adjacency[neighbor].contains(&row) {
-                    adjacency[row].retain(|&candidate| candidate != neighbor);
+                for &dropped in &previous {
+                    if !adjacency[neighbor].contains(&dropped) {
+                        adjacency[dropped].retain(|&candidate| candidate != neighbor);
+                    }
                 }
             }
             adjacency[row].sort_unstable();
