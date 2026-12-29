@@ -1,0 +1,24 @@
+name: Learner lab
+
+on:
+  push:
+    branches:
+      - edidada/main
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  lab:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: setup rust toolchain
+        run: rustup show
+      - name: check formatting
+        run: cargo fmt --all -- --check
+      - name: run clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: run all learner tests
+        run: cargo xtask test-through day_06
