@@ -83,7 +83,7 @@ fn load_queries(path: &Path) -> Vec<Query> {
     queries
 }
 
-fn top1_label(results: &[Neighbor], records: &[Record]) -> &str {
+fn top1_label<'a>(results: &[Neighbor], records: &'a [Record]) -> &'a str {
     &records[results[0].row].label
 }
 
