@@ -1,0 +1,23 @@
+name: Embedding search demo
+
+on:
+  push:
+    branches:
+      - edidada/main
+  workflow_dispatch:
+
+jobs:
+  embedding-demo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install open-source embedding dependencies
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip
+          .venv/bin/pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          .venv/bin/pip install sentence-transformers pillow einops scikit-image
+      - name: Vectorize image and code samples
+        run: .venv/bin/python scripts/embedding_demo.py --output-dir target/embedding-demo
+      - name: Run Rust nearest-neighbor search
+        run: cargo run --locked --release -p vector-db-from-scratch-core-starter --example embedding_search -- target/embedding-demo
