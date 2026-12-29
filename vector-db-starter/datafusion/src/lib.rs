@@ -349,7 +349,7 @@ impl VectorIndexAttachment {
             vector_column: Arc::from(vector_column),
             index,
         });
-        let table_provider: Arc<dyn TableProvider> = Arc::clone(table);
+        let table_provider: Arc<dyn TableProvider> = Arc::clone(table) as Arc<dyn TableProvider>;
         let table_provider = Arc::downgrade(&table_provider);
         Ok(Self {
             snapshot,
