@@ -51,7 +51,7 @@ impl IvfPqIndex {
                 "IVF-PQ only supports Metric::Euclidean",
             ));
         }
-        if config.subquantizers == 0 || dataset.dimension() % config.subquantizers != 0 {
+        if config.subquantizers == 0 || !dataset.dimension().is_multiple_of(config.subquantizers) {
             return Err(VectorError::InvalidConfig(
                 "IVF-PQ subquantizers must evenly divide the vector dimension",
             ));
@@ -134,12 +134,10 @@ impl IvfPqIndex {
                         *sum += f64::from(value);
                     }
                 }
-                for codeword_index in 0..config.codebook_size {
-                    let count = counts[codeword_index];
+                for ((codeword, sums), &count) in codewords.iter_mut().zip(&sums).zip(&counts) {
                     if count > 0 {
-                        for dimension_index in 0..slice_dimension {
-                            codewords[codeword_index][dimension_index] =
-                                (sums[codeword_index][dimension_index] / count as f64) as f32;
+                        for (value, &sum) in codeword.iter_mut().zip(sums) {
+                            *value = (sum / count as f64) as f32;
                         }
                     }
                 }
