@@ -3,6 +3,7 @@ mod sql;
 
 pub use sql::{VectorSqlOutput, VectorSqlSession};
 
+use std::any::Any;
 use std::fmt::{self, Formatter};
 use std::future::Future;
 use std::pin::pin;
@@ -176,8 +177,42 @@ impl IndexedSnapshot {
 }
 
 /// Build the course's three-column example as an ordinary DataFusion `MemTable`.
-pub fn vector_mem_table(_rows: Vec<VectorRow>) -> DataFusionResult<Arc<MemTable>> {
-    todo!("Day 1: validate the simple rows and build the introductory Arrow MemTable")
+pub fn vector_mem_table(rows: Vec<VectorRow>) -> DataFusionResult<Arc<MemTable>> {
+    let dataset = Dataset::try_new(
+        rows.iter()
+            .map(|row| row.embedding.clone())
+            .collect::<Vec<_>>(),
+    )
+    .map_err(core_error)?;
+    let dimension = i32::try_from(dataset.dimension()).map_err(|_| {
+        DataFusionError::Plan(format!(
+            "embedding dimension {} does not fit in Arrow's i32 width",
+            dataset.dimension()
+        ))
+    })?;
+    let ids = UInt64Array::from(rows.iter().map(|row| row.id).collect::<Vec<_>>());
+    let payloads = StringArray::from(
+        rows.iter()
+            .map(|row| row.payload.as_str())
+            .collect::<Vec<_>>(),
+    );
+    let values = Float32Array::from(
+        rows.iter()
+            .flat_map(|row| row.embedding.iter().copied())
+            .collect::<Vec<_>>(),
+    );
+    let item = Arc::new(Field::new("item", DataType::Float32, false));
+    let embeddings = FixedSizeListArray::try_new(item.clone(), dimension, Arc::new(values), None)?;
+    let schema = Arc::new(Schema::new(vec![
+        Field::new("id", DataType::UInt64, false),
+        Field::new("payload", DataType::Utf8, false),
+        Field::new("embedding", DataType::FixedSizeList(item, dimension), false),
+    ]));
+    let batch = RecordBatch::try_new(
+        Arc::clone(&schema),
+        vec![Arc::new(ids), Arc::new(payloads), Arc::new(embeddings)],
+    )?;
+    Ok(Arc::new(MemTable::try_new(schema, vec![vec![batch]])?))
 }
 
 impl VectorIndexAttachment {
@@ -188,16 +223,140 @@ impl VectorIndexAttachment {
     /// schema change, or physical source mismatch fails closed to DataFusion's
     /// exact plan.
     pub async fn try_new(
-        _context: &SessionContext,
-        _table_ref: impl Into<TableReference>,
-        _table: &Arc<MemTable>,
-        _vector_column: impl Into<String>,
-        _metric: Metric,
-        _index: IndexConfig,
+        context: &SessionContext,
+        table_ref: impl Into<TableReference>,
+        table: &Arc<MemTable>,
+        vector_column: impl Into<String>,
+        metric: Metric,
+        index: IndexConfig,
     ) -> DataFusionResult<Self> {
-        todo!(
-            "Day 1: bind the registered MemTable, selected vector column, snapshot rows, and core index"
-        )
+        let vector_column = vector_column.into();
+        let state = context.state();
+        let resolved = table_ref.into().resolve(
+            &state.config_options().catalog.default_catalog,
+            &state.config_options().catalog.default_schema,
+        );
+        let schema_provider = state.schema_for_ref(TableReference::from(resolved.clone()))?;
+        let registered = schema_provider
+            .table(resolved.table.as_ref())
+            .await?
+            .ok_or_else(|| {
+                DataFusionError::Plan(format!("table '{resolved}' is not registered"))
+            })?;
+        let registered_provider: Arc<dyn Any + Send + Sync> = registered;
+        let registered_table = Arc::downcast::<MemTable>(registered_provider).map_err(|_| {
+            DataFusionError::Plan(format!("table '{resolved}' must be a DataFusion MemTable"))
+        })?;
+        if !Arc::ptr_eq(&registered_table, table) {
+            return Err(DataFusionError::Plan(format!(
+                "table '{resolved}' does not match the supplied MemTable instance"
+            )));
+        }
+
+        let mut source_partitions = Vec::with_capacity(table.batches.len());
+        for partition in &table.batches {
+            source_partitions.push(partition.read().await.clone());
+        }
+        let schema = table.schema();
+        let matching_fields = schema
+            .fields()
+            .iter()
+            .enumerate()
+            .filter(|(_, field)| field.name() == &vector_column)
+            .map(|(index, _)| index)
+            .collect::<Vec<_>>();
+        let field_index = match matching_fields.as_slice() {
+            [index] => *index,
+            _ => {
+                return Err(DataFusionError::Plan(format!(
+                    "vector column '{vector_column}' does not exist or is ambiguous"
+                )));
+            }
+        };
+        let field = schema.field(field_index);
+        let DataType::FixedSizeList(item, dimension) = field.data_type() else {
+            return Err(DataFusionError::Plan(format!(
+                "vector column '{vector_column}' must be FixedSizeList<Float32>"
+            )));
+        };
+        if item.data_type() != &DataType::Float32 {
+            return Err(DataFusionError::Plan(format!(
+                "vector column '{vector_column}' must be FixedSizeList<Float32>"
+            )));
+        }
+        if *dimension <= 0 {
+            return Err(DataFusionError::Plan(format!(
+                "vector column '{vector_column}' dimension must be greater than zero"
+            )));
+        }
+
+        let mut vectors = Vec::new();
+        let mut row_locations = Vec::new();
+        let mut batches = Vec::new();
+        for (batch_index, batch) in source_partitions
+            .iter()
+            .flat_map(|partition| partition.iter())
+            .enumerate()
+        {
+            let array = batch
+                .column(field_index)
+                .as_any()
+                .downcast_ref::<FixedSizeListArray>()
+                .ok_or_else(|| {
+                    DataFusionError::Plan(format!(
+                        "vector column '{vector_column}' must be FixedSizeList<Float32>"
+                    ))
+                })?;
+            for row in 0..batch.num_rows() {
+                let ordinal = vectors.len();
+                if array.is_null(row) {
+                    return Err(DataFusionError::Plan(format!(
+                        "vector column '{vector_column}' contains null at row {ordinal}"
+                    )));
+                }
+                let values = array.value(row);
+                let values = values
+                    .as_any()
+                    .downcast_ref::<Float32Array>()
+                    .ok_or_else(|| {
+                        DataFusionError::Plan(format!(
+                            "vector column '{vector_column}' must be FixedSizeList<Float32>"
+                        ))
+                    })?;
+                if values.null_count() != 0 {
+                    return Err(DataFusionError::Plan(format!(
+                        "vector column '{vector_column}' contains null at row {ordinal}"
+                    )));
+                }
+                vectors.push(values.values().to_vec());
+                row_locations.push(RowLocation {
+                    batch: batch_index,
+                    row,
+                });
+            }
+            batches.push(batch.clone());
+        }
+
+        let dataset = Dataset::try_new(vectors).map_err(core_error)?;
+        let index = index.build(dataset, metric).map_err(core_error)?;
+        let snapshot = Arc::new(VectorIndexSnapshot {
+            indexed_rows: Arc::new(IndexedSnapshot {
+                schema: Arc::clone(&schema),
+                batches: batches.into(),
+                row_locations: row_locations.into(),
+            }),
+            source_partitions: source_partitions.into(),
+            vector_column: Arc::from(vector_column),
+            index,
+        });
+        let table_provider: Weak<dyn TableProvider> = Arc::downgrade(table);
+        Ok(Self {
+            snapshot,
+            schema_provider,
+            catalog_list: Arc::clone(state.catalog_list()),
+            table_name: resolved.table,
+            table_provider,
+        })
     }
 
     pub fn index_kind(&self) -> &'static str {
@@ -254,10 +413,68 @@ impl PhysicalOptimizerRule for VectorIndexOptimizer {
 impl VectorIndexOptimizer {
     fn rewrite_sort(
         &self,
-        _plan: Arc<dyn ExecutionPlan>,
-        _config: &datafusion::common::config::ConfigOptions,
+        plan: Arc<dyn ExecutionPlan>,
+        config: &datafusion::common::config::ConfigOptions,
     ) -> DataFusionResult<Transformed<Arc<dyn ExecutionPlan>>> {
-        todo!("Day 1: replace only a matching MemTable top-k sort with the attached vector index")
+        let Some(sort) = plan.as_any().downcast_ref::<SortExec>() else {
+            return Ok(Transformed::no(plan));
+        };
+        let Some(fetch) = sort.fetch() else {
+            return Ok(Transformed::no(plan));
+        };
+        if fetch == 0 || sort.expr().len() != 1 {
+            return Ok(Transformed::no(plan));
+        }
+        let input = sort.input();
+        let Some(source_exec) = input.as_any().downcast_ref::<DataSourceExec>() else {
+            return Ok(Transformed::no(plan));
+        };
+        let Some(source) = source_exec
+            .data_source()
+            .downcast_ref::<MemorySourceConfig>()
+        else {
+            return Ok(Transformed::no(plan));
+        };
+        let input_schema = input.schema();
+        for attachment in self.attachments.iter() {
+            if !attachment.live_table_matches(source)
+                || !attachment.source_matches(source, &input_schema)
+            {
+                continue;
+            }
+            let Some(query) = match_vector_order(
+                sort.expr(),
+                input_schema.as_ref(),
+                attachment.snapshot.index.as_ref(),
+                &attachment.snapshot.vector_column,
+            ) else {
+                continue;
+            };
+            let ordered = config
+                .extensions
+                .get::<VectorSearchOptions>()
+                .is_some_and(|options| options.ordered);
+            let ordering = if ordered {
+                sort.expr().to_vec()
+            } else {
+                Vec::new()
+            };
+            let scan = VectorIndexScanExec::try_new(
+                Arc::clone(&attachment.snapshot),
+                source.projection().clone(),
+                fetch,
+                Arc::from(query),
+                ordered,
+                ordering,
+            )?;
+            let replacement: Arc<dyn ExecutionPlan> = if ordered {
+                Arc::new(scan)
+            } else {
+                Arc::new(SortExec::new(sort.expr().clone(), Arc::new(scan)).with_fetch(Some(fetch)))
+            };
+            return Ok(Transformed::yes(replacement));
+        }
+        Ok(Transformed::no(plan))
     }
 }
 
@@ -414,7 +631,26 @@ impl VectorIndexScanExec {
     }
 
     fn selected_rows(&self) -> DataFusionResult<Vec<RowId>> {
-        todo!("Day 1: search the selected index and validate every returned snapshot row id")
+        let neighbors = self
+            .snapshot
+            .index
+            .search(&self.query, self.fetch)
+            .map_err(core_error)?;
+        let locations = &self.snapshot.indexed_rows.row_locations;
+        neighbors
+            .into_iter()
+            .map(|neighbor| {
+                locations
+                    .get(neighbor.row)
+                    .map(|_| RowId(neighbor.row))
+                    .ok_or_else(|| {
+                        DataFusionError::Internal(format!(
+                            "vector index returned row id {} outside the snapshot table",
+                            neighbor.row
+                        ))
+                    })
+            })
+            .collect()
     }
 
     fn output_batch(&self, rows: &[RowId]) -> DataFusionResult<RecordBatch> {
@@ -486,8 +722,14 @@ impl ExecutionPlan for VectorIndexScanExec {
         )?))
     }
 
-    fn with_fetch(&self, _fetch: Option<usize>) -> Option<Arc<dyn ExecutionPlan>> {
-        todo!("Day 1: preserve DataFusion's final sort unless ordered index output is enabled")
+    fn with_fetch(&self, fetch: Option<usize>) -> Option<Arc<dyn ExecutionPlan>> {
+        let fetch = fetch?;
+        if fetch == 0 {
+            return None;
+        }
+        let mut scan = self.clone();
+        scan.fetch = fetch;
+        Some(Arc::new(scan))
     }
 
     fn fetch(&self) -> Option<usize> {
@@ -511,14 +753,63 @@ fn compute_properties(schema: &SchemaRef, ordering: Option<&[PhysicalSortExpr]>)
 }
 
 fn match_vector_order(
-    _order: &[PhysicalSortExpr],
-    _schema: &Schema,
-    _index: &dyn VectorIndex,
-    _vector_column: &str,
+    order: &[PhysicalSortExpr],
+    schema: &Schema,
+    index: &dyn VectorIndex,
+    vector_column: &str,
 ) -> Option<Vec<f32>> {
-    todo!(
-        "Day 1: match function, direction, configured vector column, literal, metric, and dimension"
-    )
+    let [sort] = order else {
+        return None;
+    };
+    let function = sort.expr.downcast_ref::<ScalarFunctionExpr>()?;
+    let metric = metric_for_function(function.name())?;
+    if metric != index.metric() {
+        return None;
+    }
+    let expected_descending = metric == Metric::Dot;
+    if sort.options.descending != expected_descending {
+        return None;
+    }
+    let [left, right] = function.args() else {
+        return None;
+    };
+    let (column, literal) = match (
+        match_vector_column(left.as_ref(), schema),
+        right.as_ref().downcast_ref::<Literal>(),
+    ) {
+        (Some(column), Some(literal)) => (column, literal),
+        _ => match (
+            match_vector_column(right.as_ref(), schema),
+            left.as_ref().downcast_ref::<Literal>(),
+        ) {
+            (Some(column), Some(literal)) => (column, literal),
+            _ => return None,
+        },
+    };
+    let field = schema.fields().get(column.index())?;
+    if column.name() != vector_column || field.name() != vector_column {
+        return None;
+    }
+    let DataType::FixedSizeList(item, _) = field.data_type() else {
+        return None;
+    };
+    if item.data_type() != &DataType::Float32 {
+        return None;
+    }
+    let query = scalar_vector(literal.value())?;
+    if query.len() != index.dataset().dimension() || query.iter().any(|value| !value.is_finite()) {
+        return None;
+    }
+    if metric == Metric::Cosine
+        && query
+            .iter()
+            .map(|value| f64::from(*value) * f64::from(*value))
+            .sum::<f64>()
+            == 0.0
+    {
+        return None;
+    }
+    Some(query)
 }
 
 fn match_vector_column<'a>(
