@@ -68,8 +68,21 @@ impl TopK {
     }
 }
 
-pub fn recall_at_k(_expected: &[Neighbor], _actual: &[Neighbor], _k: usize) -> f64 {
-    todo!("Day 2: compute top-k row-offset overlap")
+pub fn recall_at_k(expected: &[Neighbor], actual: &[Neighbor], k: usize) -> f64 {
+    let expected_rows = expected
+        .iter()
+        .take(k)
+        .map(|neighbor| neighbor.row)
+        .collect::<std::collections::HashSet<_>>();
+    if expected_rows.is_empty() {
+        return 1.0;
+    }
+    let actual_rows = actual
+        .iter()
+        .take(k)
+        .map(|neighbor| neighbor.row)
+        .collect::<std::collections::HashSet<_>>();
+    expected_rows.intersection(&actual_rows).count() as f64 / expected_rows.len() as f64
 }
 
 #[derive(Debug, Clone)]
