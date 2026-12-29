@@ -294,27 +294,27 @@ fn ivf_pq_config() -> IvfPqConfig {
 }
 
 fn build_nsw(
-    _dataset: Dataset,
-    _metric: Metric,
-    _config: NswConfig,
+    dataset: Dataset,
+    metric: Metric,
+    config: NswConfig,
 ) -> vector_core_starter::Result<NswIndex> {
-    todo!("Day 6: build NSW with the benchmark configuration")
+    NswIndex::try_new(dataset, metric, config)
 }
 
 fn build_hnsw(
-    _dataset: Dataset,
-    _metric: Metric,
-    _config: HnswConfig,
+    dataset: Dataset,
+    metric: Metric,
+    config: HnswConfig,
 ) -> vector_core_starter::Result<HnswIndex> {
-    todo!("Day 6: build HNSW with the benchmark configuration")
+    HnswIndex::try_new(dataset, metric, config)
 }
 
 fn build_ivf_pq(
-    _dataset: Dataset,
-    _metric: Metric,
-    _config: IvfPqConfig,
+    dataset: Dataset,
+    metric: Metric,
+    config: IvfPqConfig,
 ) -> vector_core_starter::Result<IvfPqIndex> {
-    todo!("Day 6: build IVF-PQ with the benchmark configuration")
+    IvfPqIndex::try_new(dataset, metric, config)
 }
 
 fn summarize(
@@ -391,9 +391,12 @@ fn validate_run(
     Ok(())
 }
 
-fn report_percentiles(_sorted: &[Duration]) -> (Duration, Duration, Duration) {
-    let _helper = percentile;
-    todo!("Day 6: select p50, p95, and p99 with the supplied nearest-rank helper")
+fn report_percentiles(sorted: &[Duration]) -> (Duration, Duration, Duration) {
+    (
+        percentile(sorted, 50),
+        percentile(sorted, 95),
+        percentile(sorted, 99),
+    )
 }
 
 fn validate_neighbors(
