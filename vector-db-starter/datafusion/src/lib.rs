@@ -349,7 +349,8 @@ impl VectorIndexAttachment {
             vector_column: Arc::from(vector_column),
             index,
         });
-        let table_provider: Weak<dyn TableProvider> = Arc::downgrade(table);
+        let table_provider: Arc<dyn TableProvider> = Arc::clone(table);
+        let table_provider = Arc::downgrade(&table_provider);
         Ok(Self {
             snapshot,
             schema_provider,
@@ -416,7 +417,7 @@ impl VectorIndexOptimizer {
         plan: Arc<dyn ExecutionPlan>,
         config: &datafusion::common::config::ConfigOptions,
     ) -> DataFusionResult<Transformed<Arc<dyn ExecutionPlan>>> {
-        let Some(sort) = plan.as_any().downcast_ref::<SortExec>() else {
+        let Some(sort) = plan.downcast_ref::<SortExec>() else {
             return Ok(Transformed::no(plan));
         };
         let Some(fetch) = sort.fetch() else {
@@ -426,7 +427,7 @@ impl VectorIndexOptimizer {
             return Ok(Transformed::no(plan));
         }
         let input = sort.input();
-        let Some(source_exec) = input.as_any().downcast_ref::<DataSourceExec>() else {
+        let Some(source_exec) = input.downcast_ref::<DataSourceExec>() else {
             return Ok(Transformed::no(plan));
         };
         let Some(source) = source_exec
