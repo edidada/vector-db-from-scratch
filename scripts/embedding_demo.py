@@ -66,12 +66,18 @@ def write_records(path: Path, labels: list[str], vectors: np.ndarray) -> None:
             handle.write(f"{label}\t{format_vector(vector)}\n")
 
 
+def clean_text(text: str) -> str:
+    return " ".join(text.replace("\t", " ").replace("\r", " ").replace("\n", " ").split())
+
+
 def write_queries(
     path: Path, queries: list[tuple[str, str, np.ndarray]]
 ) -> None:
     with path.open("w", encoding="utf-8", newline="\n") as handle:
         for expected, query, vector in queries:
-            handle.write(f"{expected}\t{query}\t{format_vector(vector)}\n")
+            handle.write(
+                f"{clean_text(expected)}\t{clean_text(query)}\t{format_vector(vector)}\n"
+            )
 
 
 def build_image_embeddings(

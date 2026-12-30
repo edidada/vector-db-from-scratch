@@ -9,6 +9,12 @@ on:
 jobs:
   embedding-demo:
     runs-on: ubuntu-latest
+    services:
+      qdrant:
+        image: qdrant/qdrant:v1.21.0
+        ports:
+          - 6333:6333
+          - 6334:6334
     steps:
       - uses: actions/checkout@v7
       - name: Install open-source embedding dependencies
@@ -16,8 +22,10 @@ jobs:
           python3 -m venv .venv
           .venv/bin/python -m pip install --upgrade pip
           .venv/bin/pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-          .venv/bin/pip install sentence-transformers pillow
+          .venv/bin/pip install sentence-transformers pillow qdrant-client
       - name: Download COCO val2017 and vectorize images and code
         run: .venv/bin/python scripts/embedding_demo.py --output-dir target/embedding-demo --dataset-dir target/coco --query-limit 500
+      - name: Verify Qdrant vector search
+        run: .venv/bin/python scripts/qdrant_demo.py --input-dir target/embedding-demo --qdrant-url http://localhost:6333
       - name: Run Rust nearest-neighbor search
         run: cargo run --locked --release -p vector-db-from-scratch-core-starter --example embedding_search -- target/embedding-demo
