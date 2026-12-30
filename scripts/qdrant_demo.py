@@ -91,7 +91,13 @@ def recreate_collection(
             zip(labels, vectors, strict=True)
         )
     ]
-    client.upsert(collection_name=name, points=points, wait=True)
+    batch_size = 256
+    for start in range(0, len(points), batch_size):
+        client.upsert(
+            collection_name=name,
+            points=points[start : start + batch_size],
+            wait=True,
+        )
 
 
 def search_points(
