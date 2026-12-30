@@ -60,7 +60,49 @@ Qdrant 是一个用 **Rust** 编写的开源向量搜索引擎（Apache-2.0）�
 - 强依赖 GPU 索引加速的训练/推理一体化场景；
 - 需要完整关系型 SQL、事务和多表 JOIN 的业务（Qdrant 不是关系数据库，定位是向量检索引擎）。
 
-## 7. 本仓库中的验证情况
+## 7. 国内外工业界应用案例
+
+> 说明：Qdrant 官方客户案例以欧美企业为主，国内公开的“具名企业 + Qdrant 生产环境”案例相对较少，下面区分“生产应用”“生态采用”和“选型/性能验证”，避免把验证或评估案例误写成生产落地。
+
+### 7.1 国外生产应用案例
+
+| 企业/机构 | 行业 | 场景与 Qdrant 用法 | 公开效果 |
+|---|---|---|---|
+| HubSpot | 企业软件 / CRM | 自建向量服务 VaaS 统一承载语义检索，使用 named vectors、混合检索、多阶段查询和量化；支撑 200 亿+ 向量 | 新集群启动从数小时缩短到数分钟，支持按召回质量与成本调节量化和磁盘存储 |
+| Flipkart | 电商 | 信任与安全团队构建多租户相似度服务：图片相似做欺诈检测、地址聚类、内部 RAG；Java gRPC SDK + Prometheus | 欺诈检测耗时从 9 小时降到 1 分钟以内 |
+| OpenTable | 餐饮 / 在线预订 | Concierge AI 餐饮助手，基于 6 万+ 餐厅数据，使用稀疏向量、细粒度 payload 过滤（可过滤到单家餐厅）和 Qdrant Cloud | 全球多区域上线，满足延迟预算和元数据精确过滤需求 |
+| Bazaarvoice | 电商 / 评论数据 | 十亿级商品评论向量，按客户/商品/类目做 payload 多租户隔离，结合量化与 VPC 内 Kubernetes 自托管 | 目标亚 100ms 查询、约 98% 最近邻召回，避免“先全库 ANN 再后过滤” |
+| Dailymotion | 视频 / 媒体 | 4.2 亿+ 视频内容推荐，多语言句向量编码标题、标签和转写文本，结合正负样本查询与 payload 过滤 | 每天 1300 万+ 推荐请求，相似检索约 20ms，新视频处理从数小时降到分钟级 |
+| Sprinklr | 客户体验 / SaaS | 统一客户体验平台的 RAG、FAQ 机器人和客服相似案例检索，看重集合级调优、量化和内存映射 | 官方案例称检索基础设施成本降低约 30% |
+| GlassDollar | 金融 / 创新发现 | 从 Elasticsearch 迁移到 Qdrant，做企业创新匹配和高召回检索 | 基础设施成本降至原来的约 60%，用户收藏行为增长 3 倍 |
+| Bayer / Kakao / Lucy | 医药、科技、金融 | Bayer 企业级搜索、Kakao 内部 AI 服务台、Lucy 280 万+ SEC/DART 监管文件混合检索与元数据过滤 | 官方客户页收录的行业级生产案例 |
+
+### 7.2 国内应用与生态采用情况
+
+| 企业/项目 | 类型 | 情况说明 |
+|---|---|---|
+| Dify（LangGenius） | 国内开源 AI 应用平台生态 | Dify 的 Docker Compose 和 Helm 企业部署均支持将 Qdrant 作为内置/可选向量库，说明 Qdrant 已进入国内主流 RAG 平台的默认技术选型范围 |
+| SmartX（志凌海纳） | 国内超融合厂商性能验证 | 在 SMTX OS 超融合平台对 Qdrant v1.18.2 做百万到千万级向量测试，验证量化 + rescore 在 16GB 内存下承载千万级向量工作集约 31GB，保持 570+ QPS 和 0.93+ 召回率；属于基础设施适配验证，非终端业务生产案例 |
+| 得物 | 国内电商选型评估 | 社区图搜和 AI 鉴别场景需要十亿级向量、90ms 内延迟；在 Milvus 与 Qdrant 间评估后，因业务快速扩缩容、DBA 的 Go 技术栈和国内社区支持选择 Milvus，同时认可 Qdrant 架构更简单、无需 etcd/Pulsar 等外部组件 |
+
+**国内落地判断：** Qdrant 在国内更多出现在 RAG 平台默认集成、开发者自托管和基础设施厂商适配测试中；超大规模电商/搜索类核心业务目前公开案例仍以 Milvus 等国内生态更成熟的向量数据库为主。若团队追求轻量部署、混合检索和 payload 过滤，Qdrant 是优先候选；若需要十亿级以上、频繁弹性扩缩容和国内社区支持，则需重点评估 Milvus。
+
+### 参考来源
+
+- Qdrant Customers：https://qdrant.tech/customers/
+- HubSpot 200 亿+ 向量实践：https://product.hubspot.com/blog/building-the-ai-retrieval-infrastructure-behind-20-billion-vectors-at-hubspot
+- Flipkart Trust & Safety 案例：https://qdrant.tech/blog/case-study-flipkart/
+- OpenTable Concierge 案例：https://qdrant.tech/blog/case-study-opentable/
+- Bazaarvoice 案例：https://qdrant.tech/blog/case-study-bazaarvoice/
+- Sprinklr 案例：https://qdrant.tech/blog/case-study-sprinklr/
+- GlassDollar 案例：https://qdrant.tech/blog/case-study-glassdollar/
+- Dailymotion 推荐实践（二手整理）：https://www.woshipm.com/ai/6511487.html
+- SmartX Qdrant 性能验证：https://www.smartx.com/blog/2026/08/smtxos-qdrant-test/
+- 得物向量数据库落地实践：https://cloud.tencent.com/developer/article/2551970
+- Dify Docker 向量库配置：https://github.com/langgenius/dify/blob/main/docker/README.md
+- Dify 企业版内置 Qdrant 文档：https://enterprise-docs.dify.ai/zh/3.10.x/deploy/advanced-configuration/vector-database
+
+## 8. 本仓库中的验证情况
 
 本仓库在 GitHub Actions 的 `Embedding search demo` 工作流中使用 `qdrant/qdrant:v1.21.0` service container 跑过端到端验证：
 
