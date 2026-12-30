@@ -19,8 +19,8 @@ import numpy as np
 from PIL import Image
 from sentence_transformers import SentenceTransformer
 
-COCO_VAL_URL = "https://images.cocodataset.org/zips/val2017.zip"
-COCO_ANN_URL = "https://images.cocodataset.org/annotations/annotations_trainval2017.zip"
+COCO_VAL_URL = "http://images.cocodataset.org/zips/val2017.zip"
+COCO_ANN_URL = "http://images.cocodataset.org/annotations/annotations_trainval2017.zip"
 
 
 def ensure_coco(dataset_dir: Path) -> tuple[Path, Path]:
