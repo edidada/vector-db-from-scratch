@@ -90,7 +90,7 @@ def build_image_embeddings(
         entries = entries[::step][:limit]
 
     captions_by_image: dict[int, list[str]] = {}
-    for caption in annotations["captions"]:
+    for caption in annotations["annotations"]:
         captions_by_image.setdefault(caption["image_id"], []).append(caption["caption"])
 
     labels = [f"coco:{entry['id']}" for entry in entries]
