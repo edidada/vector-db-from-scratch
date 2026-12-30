@@ -17,7 +17,7 @@ jobs:
           .venv/bin/python -m pip install --upgrade pip
           .venv/bin/pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
           .venv/bin/pip install sentence-transformers pillow
-      - name: Download CIFAR-10 and vectorize images and code
-        run: .venv/bin/python scripts/embedding_demo.py --output-dir target/embedding-demo --dataset-dir target/cifar10
+      - name: Download COCO val2017 and vectorize images and code
+        run: .venv/bin/python scripts/embedding_demo.py --output-dir target/embedding-demo --dataset-dir target/coco --query-limit 500
       - name: Run Rust nearest-neighbor search
         run: cargo run --locked --release -p vector-db-from-scratch-core-starter --example embedding_search -- target/embedding-demo

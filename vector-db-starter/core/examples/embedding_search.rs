@@ -94,7 +94,7 @@ fn contains_expected(results: &[Neighbor], records: &[Record], expected: &str, k
         .any(|neighbor| records[neighbor.row].label.as_str() == expected)
 }
 
-fn run_case(name: &str, directory: &Path, min_top1_accuracy: f64) {
+fn run_case(name: &str, directory: &Path, min_top1_accuracy: f64, min_top5_accuracy: f64) {
     let records = load_records(&directory.join(format!("{name}_records.tsv")));
     let queries = load_queries(&directory.join(format!("{name}_query.tsv")));
     let vectors = records
@@ -185,6 +185,14 @@ fn run_case(name: &str, directory: &Path, min_top1_accuracy: f64) {
         "{name} HNSW top1 accuracy {hnsw_top1_accuracy:.3} is below {min_top1_accuracy:.3}"
     );
     assert!(
+        flat_top5_accuracy >= min_top5_accuracy,
+        "{name} flat top5 accuracy {flat_top5_accuracy:.3} is below {min_top5_accuracy:.3}"
+    );
+    assert!(
+        hnsw_top5_accuracy >= min_top5_accuracy,
+        "{name} HNSW top5 accuracy {hnsw_top5_accuracy:.3} is below {min_top5_accuracy:.3}"
+    );
+    assert!(
         mean_recall >= 0.9,
         "{name} HNSW mean recall@{k} {mean_recall:.3} is below 0.9"
     );
@@ -195,7 +203,7 @@ fn main() {
         .nth(1)
         .unwrap_or_else(|| "target/embedding-demo".to_owned());
     let directory = Path::new(&directory);
-    run_case("image", directory, 0.6);
-    run_case("code", directory, 1.0);
+    run_case("image", directory, 0.25, 0.5);
+    run_case("code", directory, 1.0, 1.0);
     println!("\nAll image/code embedding nearest-neighbor searches succeeded.");
 }
